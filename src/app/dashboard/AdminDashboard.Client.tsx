@@ -13,11 +13,14 @@ import {
   ImageOff,
   Menu,
   X,
+  ExternalLink,
 } from "lucide-react";
 import { signOut } from "../auth/action";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { deleteProduct } from "./actions";
 import ProductModal from "@/components/admin/ProductModal";
+import OrderModal from "@/components/admin/OrderModal";
+import { createClient } from "@/lib/supabase/client";
 
 interface AdminProps {
   userEmail?: string;
@@ -34,10 +37,73 @@ export default function AdminDashboardClient({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
+  const [selectedOrder, setSelectedOrder] = useState<any>(null);
+  const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
+  const [products, setProducts] = useState<any[]>(initialProducts);
+  const [orders, setOrders] = useState<any[]>(initialOrders);
+
+  useEffect(() => {
+    const supabase = createClient();
+
+    const productChannel = supabase
+      .channel("realtime-products")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "products" },
+        (payload) => {
+          if (payload.eventType === "UPDATE") {
+            setProducts((prev) =>
+              prev.map((p) =>
+                p.id === payload.new.id ? { ...p, ...payload.new } : p,
+              ),
+            );
+          } else if (payload.eventType === "INSERT") {
+            setProducts((prev) => [payload.new, ...prev]);
+          } else if (payload.eventType === "DELETE") {
+            setProducts((prev) => prev.filter((p) => p.id !== payload.old.id));
+          }
+        },
+      )
+      .subscribe();
+
+    const orderChannel = supabase
+      .channel("realtime-orders")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "orders" },
+        async (payload) => {
+          if (payload.eventType === "INSERT") {
+            const { data } = await supabase
+              .from("orders")
+              .select("*, profiles(full_name, email)")
+              .eq("id", payload.new.id)
+              .single();
+            if (data) setOrders((prev) => [data, ...prev]);
+          } else if (payload.eventType === "UPDATE") {
+            setOrders((prev) =>
+              prev.map((o) =>
+                o.id === payload.new.id ? { ...o, ...payload.new } : o,
+              ),
+            );
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(productChannel);
+      supabase.removeChannel(orderChannel);
+    };
+  }, []);
 
   const handleEdit = (product: any) => {
     setSelectedProduct(product);
     setIsModalOpen(true);
+  };
+
+  const handleInspectOrder = (order: any) => {
+    setSelectedOrder(order);
+    setIsOrderModalOpen(true);
   };
 
   const handleAddNew = () => {
@@ -63,11 +129,11 @@ export default function AdminDashboardClient({
     }).format(amount);
   };
 
-  const totalRevenue = initialOrders
+  const totalRevenue = orders
     .filter((o) => o.payment_status === "paid")
-    .reduce((acc, curr) => acc + curr.total_amount, 0);
+    .reduce((acc, curr) => acc + (Number(curr.total_amount) || 0), 0);
 
-  const lowStockCount = initialProducts.filter((p) => p.stock <= 5).length;
+  const lowStockCount = products.filter((p) => p.stock <= 5).length;
 
   return (
     <main className="min-h-screen bg-[#F2F4F7] font-sans flex flex-col md:flex-row relative">
@@ -76,6 +142,15 @@ export default function AdminDashboardClient({
           <ProductModal
             product={selectedProduct}
             onClose={() => setIsModalOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {isOrderModalOpen && (
+          <OrderModal
+            order={selectedOrder}
+            onClose={() => setIsOrderModalOpen(false)}
           />
         )}
       </AnimatePresence>
@@ -96,41 +171,7 @@ export default function AdminDashboardClient({
         </button>
       </div>
 
-      {/* Sidebar Overlay (Mobile) */}
-      <AnimatePresence>
-        {isSidebarOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsSidebarOpen(false)}
-              className="fixed inset-0 bg-black/60 z-[70] md:hidden"
-            />
-            <motion.aside
-              initial={{ x: "-100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "-100%" }}
-              className="fixed inset-y-0 left-0 w-72 bg-white p-8 flex flex-col z-[75] md:hidden"
-            >
-              <button
-                onClick={() => setIsSidebarOpen(false)}
-                className="absolute top-4 right-4 text-slate-400"
-              >
-                <X size={24} />
-              </button>
-              <SidebarContent
-                userEmail={userEmail}
-                view={view}
-                setView={setView}
-                setIsSidebarOpen={setIsSidebarOpen}
-              />
-            </motion.aside>
-          </>
-        )}
-      </AnimatePresence>
-
-      {/* Desktop Sidebar */}
+      {/* DESKTOP SIDEBAR */}
       <aside className="hidden md:flex sticky top-0 h-screen w-72 bg-white border-r-4 border-[#E5E7EB] p-8 flex-col shrink-0">
         <div className="flex items-center gap-3 mb-12">
           <div className="w-10 h-10 bg-[#D11013] rounded-lg shadow-[3px_3px_0_0_#A80D0F]" />
@@ -141,7 +182,7 @@ export default function AdminDashboardClient({
         <SidebarContent userEmail={userEmail} view={view} setView={setView} />
       </aside>
 
-      {/* Main Content */}
+      {/* MAIN CONTENT */}
       <section className="flex-1 p-4 md:p-10 w-full overflow-x-hidden">
         <header className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 mb-10">
           <div>
@@ -162,6 +203,7 @@ export default function AdminDashboardClient({
           )}
         </header>
 
+        {/* STAT CARDS */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 md:gap-6 mb-10">
           <StatCard
             title="Total Revenue"
@@ -176,26 +218,27 @@ export default function AdminDashboardClient({
             color="red"
           />
           <StatCard
-            title="Active Orders"
-            value={`${initialOrders.length}`}
+            title="Total Orders"
+            value={`${orders.length}`}
             icon={<ShoppingBag size={24} />}
             color="yellow"
           />
         </div>
 
+        {/* TABLE */}
         <div className="bg-white rounded-[30px] md:rounded-[40px] border-b-8 border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[600px]">
+            <table className="w-full text-left border-collapse min-w-[700px]">
               <thead className="bg-slate-50/50 border-b-2 border-slate-100">
                 <tr>
                   <th className="px-6 md:px-8 py-6 text-[10px] font-black uppercase text-slate-400">
-                    Details
+                    {view === "products" ? "Details" : "Order ID & Date"}
                   </th>
                   <th className="px-6 md:px-8 py-6 text-[10px] font-black uppercase text-slate-400">
-                    Category
+                    {view === "products" ? "Category" : "Customer"}
                   </th>
                   <th className="px-6 md:px-8 py-6 text-[10px] font-black uppercase text-slate-400">
-                    Status & Price
+                    {view === "products" ? "Status & Price" : "Payment & Total"}
                   </th>
                   <th className="px-6 md:px-8 py-6 text-[10px] font-black uppercase text-slate-400 text-right">
                     Ops
@@ -204,7 +247,7 @@ export default function AdminDashboardClient({
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {view === "products"
-                  ? initialProducts.map((p) => (
+                  ? products.map((p) => (
                       <tr
                         key={p.id}
                         className="hover:bg-slate-50/30 group transition-all"
@@ -235,7 +278,7 @@ export default function AdminDashboardClient({
                           </div>
                         </td>
                         <td className="px-6 md:px-8 py-6">
-                          <span className="bg-slate-100 text-slate-600 px-3 py-1 rounded-full text-[9px] font-black uppercase whitespace-nowrap">
+                          <span className="bg-slate-100 text-slate-600 px-3 py-1 rounded-full text-[9px] font-black uppercase">
                             {p.category}
                           </span>
                         </td>
@@ -269,28 +312,60 @@ export default function AdminDashboardClient({
                         </td>
                       </tr>
                     ))
-                  : initialOrders.map((o) => (
+                  : orders.map((o) => (
                       <tr
                         key={o.id}
                         className="hover:bg-slate-50/30 transition-all"
                       >
                         <td className="px-6 md:px-8 py-6">
-                          <p className="font-black text-xs uppercase">
-                            {o.order_id_midtrans || o.id.slice(0, 8)}
-                          </p>
-                          <p className="text-[9px] text-slate-400 font-bold">
-                            {o.profiles?.full_name}
-                          </p>
+                          <div className="flex flex-col">
+                            <p className="font-black text-xs uppercase text-slate-800">
+                              {o.order_id_midtrans || o.id.slice(0, 8)}
+                            </p>
+                            <p className="text-[10px] text-slate-400 font-bold">
+                              {new Date(o.created_at).toLocaleDateString(
+                                "id-ID",
+                                {
+                                  day: "2-digit",
+                                  month: "short",
+                                  year: "numeric",
+                                },
+                              )}
+                            </p>
+                          </div>
                         </td>
-                        <td className="px-6 md:px-8 py-6 text-[9px] font-black uppercase text-green-600">
-                          {o.payment_status}
+                        <td className="px-6 md:px-8 py-6">
+                          <div className="flex flex-col">
+                            <p className="text-xs font-black text-slate-700 uppercase">
+                              {o.profiles?.full_name || "Unknown User"}
+                            </p>
+                            <p className="text-[9px] text-slate-400 font-bold">
+                              {o.profiles?.email || "No Email"}
+                            </p>
+                          </div>
                         </td>
-                        <td className="px-6 md:px-8 py-6 font-black text-xs">
-                          {formatIDR(o.total_amount)}
+                        <td className="px-6 md:px-8 py-6">
+                          <div className="flex flex-col gap-1">
+                            <span
+                              className={`w-fit px-3 py-1 rounded-full text-[9px] font-black uppercase ${
+                                o.payment_status === "paid"
+                                  ? "bg-green-100 text-green-600"
+                                  : "bg-yellow-100 text-yellow-600"
+                              }`}
+                            >
+                              {o.payment_status}
+                            </span>
+                            <p className="text-xs font-bold text-[#0055AB]">
+                              {formatIDR(o.total_amount)}
+                            </p>
+                          </div>
                         </td>
                         <td className="px-6 md:px-8 py-6 text-right">
-                          <button className="text-[8px] font-black uppercase bg-slate-100 px-3 py-1.5 rounded-lg">
-                            Inspect
+                          <button
+                            onClick={() => handleInspectOrder(o)}
+                            className="text-[9px] font-black uppercase bg-white border-2 border-slate-200 px-4 py-2 rounded-xl hover:bg-[#FFD500] hover:border-[#CCAA00] hover:shadow-[3px_3px_0_0_#CCAA00] transition-all shadow-[3px_3px_0_0_#E2E8F0] active:shadow-none active:translate-y-0.5 flex items-center gap-2 ml-auto"
+                          >
+                            Inspect <ExternalLink size={12} />
                           </button>
                         </td>
                       </tr>
@@ -300,6 +375,40 @@ export default function AdminDashboardClient({
           </div>
         </div>
       </section>
+
+      {/* MOBILE SIDEBAR OVERLAY */}
+      <AnimatePresence>
+        {isSidebarOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsSidebarOpen(false)}
+              className="fixed inset-0 bg-black/60 z-[70] md:hidden"
+            />
+            <motion.aside
+              initial={{ x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "-100%" }}
+              className="fixed inset-y-0 left-0 w-72 bg-white p-8 flex flex-col z-[75] md:hidden"
+            >
+              <button
+                onClick={() => setIsSidebarOpen(false)}
+                className="absolute top-4 right-4 text-slate-400"
+              >
+                <X size={24} />
+              </button>
+              <SidebarContent
+                userEmail={userEmail}
+                view={view}
+                setView={setView}
+                setIsSidebarOpen={setIsSidebarOpen}
+              />
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
     </main>
   );
 }
@@ -343,7 +452,7 @@ function SidebarContent({ userEmail, view, setView, setIsSidebarOpen }: any) {
         </p>
         <button
           onClick={() => signOut()}
-          className="group flex items-center gap-2 text-red-600 font-black uppercase text-[10px] transition-all"
+          className="group flex items-center gap-2 text-red-600 font-black uppercase text-[10px]"
         >
           <LogOut
             size={16}
