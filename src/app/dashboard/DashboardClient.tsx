@@ -17,13 +17,15 @@ import {
   Loader2,
   User,
   MapPin,
+  History,
 } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation"; // <-- TAMBAHKAN INI
+import { useRouter } from "next/navigation";
 import { signOut } from "../auth/action";
 import { useState, useMemo, useEffect } from "react";
 import { useCartStore } from "@/store/UseCartStore";
+import { createClient } from "@/lib/supabase/client";
 
 // --- Animations ---
 const fadeInUp: Variants = {
@@ -48,8 +50,10 @@ interface Product {
   id: string | number;
   name: string;
   price: number;
+  stock: number;
   image_url?: string;
   category?: string;
+  is_active?: boolean;
 }
 
 interface DashboardClientProps {
@@ -72,8 +76,9 @@ export default function DashboardClient({
   userEmail,
   userId,
 }: DashboardClientProps) {
-  const router = useRouter(); // Initialize router
+  const router = useRouter();
   const [hasMounted, setHasMounted] = useState(false);
+  const [products, setProducts] = useState<Product[]>(initialProducts);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -95,6 +100,34 @@ export default function DashboardClient({
   useEffect(() => {
     setHasMounted(true);
     if (userId) fetchCart(userId);
+
+    const supabase = createClient();
+    const channel = supabase
+      .channel("realtime-products-user")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "products" },
+        (payload) => {
+          if (payload.eventType === "UPDATE") {
+            setProducts((prev) =>
+              prev.map((p) =>
+                p.id === payload.new.id ? { ...p, ...payload.new } : p,
+              ),
+            );
+          } else if (payload.eventType === "INSERT") {
+            if (payload.new.is_active) {
+              setProducts((prev) => [payload.new as Product, ...prev]);
+            }
+          } else if (payload.eventType === "DELETE") {
+            setProducts((prev) => prev.filter((p) => p.id !== payload.old.id));
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [userId, fetchCart]);
 
   const handleLogout = async () => {
@@ -102,6 +135,7 @@ export default function DashboardClient({
   };
 
   const handleAddToCart = async (product: Product) => {
+    if (product.stock === 0) return;
     setAddingToCartId(product.id);
     try {
       await addItem(userId, product);
@@ -110,11 +144,10 @@ export default function DashboardClient({
     }
   };
 
-  // --- Navigasi ke Page Checkout ---
   const goToCheckoutPage = () => {
     if (items.length === 0) return;
     setIsCartOpen(false);
-    router.push("/checkout"); // Arahkan ke halaman checkout baru
+    router.push("/checkout");
   };
 
   const categories = [
@@ -125,10 +158,11 @@ export default function DashboardClient({
     "Classic",
     "Ninjago",
     "Ideas",
+    "Lego Collection",
   ];
 
   const filteredProducts = useMemo(() => {
-    return initialProducts.filter((product) => {
+    return products.filter((product) => {
       const matchesSearch = product.name
         .toLowerCase()
         .includes(searchQuery.toLowerCase());
@@ -136,7 +170,7 @@ export default function DashboardClient({
         selectedCategory === "All" || product.category === selectedCategory;
       return matchesSearch && matchesCategory;
     });
-  }, [initialProducts, searchQuery, selectedCategory]);
+  }, [products, searchQuery, selectedCategory]);
 
   return (
     <main className="min-h-screen bg-[#F2F4F7] font-sans relative">
@@ -207,6 +241,17 @@ export default function DashboardClient({
               </span>
             </div>
 
+            {/* MY ORDERS BUTTON */}
+            <Link
+              href="/orders"
+              className="hidden lg:flex items-center gap-2 px-4 py-2.5 rounded-xl border-2 border-slate-200 hover:border-[#0055AB] hover:bg-blue-50 transition-all text-slate-600 hover:text-[#0055AB]"
+            >
+              <History size={18} strokeWidth={3} />
+              <span className="text-[10px] font-black uppercase tracking-widest">
+                My Orders
+              </span>
+            </Link>
+
             {/* CART BUTTON */}
             <motion.button
               whileHover={{ y: -2 }}
@@ -228,6 +273,14 @@ export default function DashboardClient({
                 </span>
               )}
             </motion.button>
+
+            {/* MOBILE ORDERS LINK */}
+            <Link
+              href="/orders"
+              className="lg:hidden p-2 text-slate-600 hover:text-[#0055AB] transition-colors"
+            >
+              <History size={22} strokeWidth={2.5} />
+            </Link>
 
             <button
               onClick={() => setIsSidebarOpen(true)}
@@ -351,7 +404,6 @@ export default function DashboardClient({
                       {formatIDR(totalPrice)}
                     </span>
                   </div>
-                  {/* BUTTON CHECKOUT SEKARANG MENGARAH KE PAGE CHECKOUT */}
                   <button
                     onClick={goToCheckoutPage}
                     className="w-full bg-[#D11013] text-white py-4 rounded-2xl font-[1000] uppercase italic tracking-tighter shadow-[0_6px_0_0_#A80D0F] active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-3"
@@ -438,6 +490,15 @@ export default function DashboardClient({
                     whileHover={{ y: -5 }}
                     className="group bg-white rounded-[25px] md:rounded-[40px] p-3 md:p-6 shadow-sm border-b-4 md:border-b-8 border-slate-200 flex flex-col relative overflow-hidden"
                   >
+                    {/* OUT OF STOCK OVERLAY */}
+                    {product.stock === 0 && (
+                      <div className="absolute inset-0 bg-white/70 z-10 rounded-[25px] md:rounded-[40px] flex items-center justify-center">
+                        <span className="bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest px-4 py-2 rounded-full rotate-[-8deg] shadow-lg">
+                          Out of Stock
+                        </span>
+                      </div>
+                    )}
+
                     <Link href={`/product/${product.id}`} className="block">
                       <div className="aspect-square bg-[#F8F9FB] rounded-[18px] md:rounded-[30px] overflow-hidden mb-3 md:mb-6 flex items-center justify-center p-3 md:p-8 relative">
                         {product.image_url && (
@@ -463,13 +524,31 @@ export default function DashboardClient({
                           <p className="font-[1000] text-xs md:text-xl italic text-[#0055AB] tracking-tighter leading-none">
                             {formatIDR(product.price)}
                           </p>
+                          {/* STOCK BADGE */}
+                          <div className="mt-1">
+                            {product.stock === 0 ? (
+                              <span className="text-[9px] font-black uppercase tracking-wide text-red-500 bg-red-50 px-2 py-0.5 rounded-full border border-red-100">
+                                Out of Stock
+                              </span>
+                            ) : product.stock <= 5 ? (
+                              <span className="text-[9px] font-black uppercase tracking-wide text-orange-500 bg-orange-50 px-2 py-0.5 rounded-full border border-orange-100">
+                                ⚡ Only {product.stock} left
+                              </span>
+                            ) : (
+                              <span className="text-[9px] font-black uppercase tracking-wide text-green-600 bg-green-50 px-2 py-0.5 rounded-full border border-green-100">
+                                ✓ In Stock
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         <motion.button
                           whileTap={{ scale: 0.9 }}
-                          disabled={addingToCartId === product.id}
+                          disabled={
+                            addingToCartId === product.id || product.stock === 0
+                          }
                           onClick={() => handleAddToCart(product)}
-                          className="bg-[#D11013] text-white p-2 md:p-3.5 rounded-xl md:rounded-2xl shadow-[3px_3px_0_0_#A80D0F] md:shadow-[5px_5px_0_0_#A80D0F] hover:translate-y-0.5 transition-all flex items-center justify-center border border-white/10 w-full xs:w-auto disabled:opacity-70"
+                          className="bg-[#D11013] text-white p-2 md:p-3.5 rounded-xl md:rounded-2xl shadow-[3px_3px_0_0_#A80D0F] md:shadow-[5px_5px_0_0_#A80D0F] hover:translate-y-0.5 transition-all flex items-center justify-center border border-white/10 w-full xs:w-auto disabled:opacity-40 disabled:shadow-none disabled:cursor-not-allowed disabled:translate-y-0"
                         >
                           {addingToCartId === product.id ? (
                             <Loader2 className="w-3.5 h-3.5 md:w-5 md:h-5 animate-spin" />
