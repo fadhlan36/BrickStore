@@ -133,5 +133,3 @@ export default function LoginPage() {
   );
 }
 
-
-// Halaman login
