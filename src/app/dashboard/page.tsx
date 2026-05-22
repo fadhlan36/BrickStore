@@ -20,16 +20,21 @@ export default async function DashboardPage() {
 
   // Jika Admin, ambil data tambahan (orders, all products)
   if (profile?.role === "admin") {
-    const [{ data: products }, { data: orders }] = await Promise.all([
-      supabase
-        .from("products")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("orders")
-        .select("*, profiles(full_name)")
-        .order("created_at", { ascending: false }),
-    ]);
+    const [{ data: products, error: pErr }, { data: orders, error: oErr }] =
+      await Promise.all([
+        supabase
+          .from("products")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("orders")
+          .select("*, profiles(full_name, email)") // ✅ tambah email
+          .order("created_at", { ascending: false }),
+      ]);
+
+    // ✅ Log untuk debug
+    if (pErr) console.error("Products error:", pErr.message);
+    if (oErr) console.error("Orders error:", oErr.message);
 
     return (
       <AdminDashboardClient
@@ -48,6 +53,10 @@ export default async function DashboardPage() {
     .order("created_at", { ascending: false });
 
   return (
-    <DashboardClient initialProducts={products || []} userEmail={user.email} />
+    <DashboardClient
+      initialProducts={products || []}
+      userEmail={user.email}
+      userId={user.id} // Ditambahkan untuk sinkronisasi store
+    />
   );
 }

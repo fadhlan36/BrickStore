@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Kanit, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import Script from "next/script"; // 1. Import ini
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -12,11 +13,10 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-// Font Kanit untuk kesan Playful & Bold khas Lego
 const kanit = Kanit({
   subsets: ["latin"],
   weight: ["400", "700", "900"],
-  variable: "--font-kanit", // Kita buatkan variabel CSS agar bisa dipakai di Tailwind
+  variable: "--font-kanit",
 });
 
 export const metadata: Metadata = {
@@ -33,13 +33,19 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      // Kita masukkan variabel font ke sini
       className={`${geistSans.variable} ${geistMono.variable} ${kanit.variable} h-full antialiased`}
     >
       <body
         className={`${kanit.className} min-h-full flex flex-col bg-[#F2F2F2]`}
       >
         {children}
+
+        {/* 2. Pindahkan script ke dalam body dan gunakan komponen Script */}
+        <Script
+          src="https://app.sandbox.midtrans.com/snap/snap.js"
+          data-client-key={process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY}
+          strategy="afterInteractive"
+        />
       </body>
     </html>
   );

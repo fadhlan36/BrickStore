@@ -79,7 +79,7 @@ export default function LandingPage() {
         </motion.div>
 
         <div className="hidden md:flex gap-8 font-black uppercase text-xs tracking-[0.2em] text-slate-400">
-          {["Catalog", "Rare Sets", "Community"].map((item) => (
+          {["Catalog", "Rare Sets"].map((item) => (
             <motion.a
               key={item}
               href="#"
@@ -162,7 +162,7 @@ export default function LandingPage() {
                 href="/dashboard"
                 className="bg-[#D11013] text-white px-12 py-6 rounded-[2rem] text-2xl font-[900] uppercase tracking-tighter shadow-[0_10px_0_0_#A80D0F] hover:translate-y-2 hover:shadow-none transition-all inline-flex items-center gap-4 group"
               >
-                Start Building{" "}
+                Start Shopping{" "}
                 <ArrowRight
                   className="group-hover:translate-x-3 transition-transform"
                   strokeWidth={4}
