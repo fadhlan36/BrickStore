@@ -12,9 +12,12 @@ import {
   RotateCcw,
   Plus,
   Minus,
+  Loader2,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import Link from "next/link";
+import { useCartStore } from "@/store/UseCartStore";
+import { useRouter } from "next/navigation";
 
 export default function ProductDetailClient({
   initialProduct,
@@ -23,11 +26,14 @@ export default function ProductDetailClient({
 }) {
   const [product, setProduct] = useState(initialProduct);
   const [quantity, setQuantity] = useState(1);
+  const [isAdding, setIsAdding] = useState(false);
   const supabase = createClient();
+  const addItem = useCartStore((state) => state.addItem);
 
+  // ✅ Realtime subscription — stock update otomatis
   useEffect(() => {
     const channel = supabase
-      .channel(`product-realtime-${product.id}`)
+      .channel(`product-stock-${product.id}`)
       .on(
         "postgres_changes",
         {
@@ -37,15 +43,21 @@ export default function ProductDetailClient({
           filter: `id=eq.${product.id}`,
         },
         (payload) => {
-          setProduct(payload.new);
+          console.log("[Realtime] Stock update:", payload.new);
+          setProduct((prev: any) => ({ ...prev, ...payload.new }));
+
+          // Kalau qty yang dipilih melebihi stock baru, reset ke 1
+          if (payload.new.stock < quantity) setQuantity(1);
         },
       )
-      .subscribe();
+      .subscribe((status) => {
+        console.log("[Realtime] Status:", status);
+      });
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [product.id, supabase]);
+  }, [product.id]);
 
   const formatIDR = (price: number) =>
     new Intl.NumberFormat("id-ID", {
@@ -62,9 +74,24 @@ export default function ProductDetailClient({
     if (quantity > 1) setQuantity((prev) => prev - 1);
   };
 
+  const handleAddToCart = async () => {
+    if (product.stock <= 0) return;
+    setIsAdding(true);
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+      for (let i = 0; i < quantity; i++) {
+        await addItem(user.id, product);
+      }
+    } finally {
+      setIsAdding(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F2F4F7] pb-20">
-      {/* HEADER NAV */}
       <div className="max-w-7xl mx-auto p-4 md:p-8">
         <Link
           href="/dashboard"
@@ -85,16 +112,12 @@ export default function ProductDetailClient({
             className="lg:col-span-7"
           >
             <div className="bg-white rounded-[40px] p-8 md:p-16 border-b-[12px] border-slate-200 flex items-center justify-center relative overflow-hidden group">
-              {/* Background Decoration */}
               <div className="absolute top-0 right-0 w-64 h-64 bg-slate-50 rounded-full -mr-20 -mt-20 blur-3xl group-hover:bg-blue-50 transition-colors" />
-
               <img
                 src={product.image_url}
                 alt={product.name}
                 className="max-h-[300px] md:max-h-[500px] object-contain drop-shadow-[0_35px_35px_rgba(0,0,0,0.15)] group-hover:scale-105 transition-transform duration-500 z-10"
               />
-
-              {/* Badge Original */}
               <div className="absolute top-6 left-6 bg-[#0055AB] text-white px-4 py-2 rounded-2xl shadow-[4px_4px_0_0_#003366] flex items-center gap-2 z-20">
                 <Star size={14} className="fill-yellow-400 text-yellow-400" />
                 <span className="text-[10px] font-[1000] uppercase italic">
@@ -103,7 +126,6 @@ export default function ProductDetailClient({
               </div>
             </div>
 
-            {/* Micro Features */}
             <div className="grid grid-cols-3 gap-4 mt-8">
               {[
                 {
@@ -191,8 +213,8 @@ export default function ProductDetailClient({
                   <div className="flex items-center bg-[#F3F4F6] rounded-2xl p-1 border-2 border-slate-100">
                     <button
                       onClick={decrementQty}
-                      className="w-10 h-10 flex items-center justify-center hover:bg-white rounded-xl transition-colors text-slate-600 disabled:opacity-30"
                       disabled={quantity <= 1}
+                      className="w-10 h-10 flex items-center justify-center hover:bg-white rounded-xl transition-colors text-slate-600 disabled:opacity-30"
                     >
                       <Minus size={18} strokeWidth={3} />
                     </button>
@@ -201,43 +223,64 @@ export default function ProductDetailClient({
                     </span>
                     <button
                       onClick={incrementQty}
-                      className="w-10 h-10 flex items-center justify-center hover:bg-white rounded-xl transition-colors text-slate-600 disabled:opacity-30"
                       disabled={quantity >= product.stock}
+                      className="w-10 h-10 flex items-center justify-center hover:bg-white rounded-xl transition-colors text-slate-600 disabled:opacity-30"
                     >
                       <Plus size={18} strokeWidth={3} />
                     </button>
                   </div>
 
-                  <div
-                    className={`flex items-center gap-2 text-[11px] font-[1000] uppercase italic ${product.stock > 0 ? "text-green-500" : "text-red-500"}`}
+                  {/* ✅ Stock indicator — update realtime */}
+                  <motion.div
+                    key={product.stock} // re-animate tiap stock berubah
+                    initial={{ scale: 1.2, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    className={`flex items-center gap-2 text-[11px] font-[1000] uppercase italic ${
+                      product.stock > 5
+                        ? "text-green-500"
+                        : product.stock > 0
+                          ? "text-orange-500"
+                          : "text-red-500"
+                    }`}
                   >
                     <div
-                      className={`w-2 h-2 rounded-full animate-pulse ${product.stock > 0 ? "bg-green-500" : "bg-red-500"}`}
+                      className={`w-2 h-2 rounded-full animate-pulse ${
+                        product.stock > 5
+                          ? "bg-green-500"
+                          : product.stock > 0
+                            ? "bg-orange-500"
+                            : "bg-red-500"
+                      }`}
                     />
                     {product.stock > 0
                       ? `${product.stock} Sets Ready To Ship`
                       : "Sold Out"}
-                  </div>
+                  </motion.div>
                 </div>
 
-                {/* Main Action Button */}
+                {/* ✅ Add to Cart Button */}
                 <button
-                  disabled={product.stock <= 0}
+                  onClick={handleAddToCart}
+                  disabled={product.stock <= 0 || isAdding}
                   className="group relative w-full bg-[#FFD500] text-black font-[1000] uppercase italic py-5 rounded-2xl shadow-[6px_6px_0_0_#CCAA00] active:translate-y-1 active:shadow-none transition-all disabled:opacity-50 disabled:grayscale overflow-hidden"
                 >
                   <div className="relative z-10 flex items-center justify-center gap-3">
-                    <ShoppingCart
-                      strokeWidth={3}
-                      className="group-hover:rotate-12 transition-transform"
-                    />
-                    Add to Master Bag
+                    {isAdding ? (
+                      <Loader2 size={20} className="animate-spin" />
+                    ) : (
+                      <>
+                        <ShoppingCart
+                          strokeWidth={3}
+                          className="group-hover:rotate-12 transition-transform"
+                        />
+                        {product.stock <= 0 ? "Sold Out" : "Add to Master Bag"}
+                      </>
+                    )}
                   </div>
-                  {/* Hover Shine Effect */}
                   <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/40 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000" />
                 </button>
               </div>
 
-              {/* Additional Meta */}
               <div className="flex items-center justify-center gap-8 py-2">
                 <div className="flex items-center gap-2 text-[9px] font-black text-slate-400 uppercase tracking-tighter">
                   <Package size={14} className="text-[#D11013]" /> Pieces:{" "}

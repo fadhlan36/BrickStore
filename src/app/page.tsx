@@ -79,7 +79,7 @@ export default function LandingPage() {
         </motion.div>
 
         <div className="hidden md:flex gap-8 font-black uppercase text-xs tracking-[0.2em] text-slate-400">
-          {["Catalog", "Rare Sets", "Community"].map((item) => (
+          {["Catalog", "Rare Sets"].map((item) => (
             <motion.a
               key={item}
               href="#"

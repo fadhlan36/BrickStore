@@ -14,9 +14,11 @@ import {
   Menu,
   X,
   ExternalLink,
+  Search,
+  Filter,
 } from "lucide-react";
 import { signOut } from "../auth/action";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { deleteProduct } from "./actions";
 import ProductModal from "@/components/admin/ProductModal";
 import OrderModal from "@/components/admin/OrderModal";
@@ -41,6 +43,11 @@ export default function AdminDashboardClient({
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [products, setProducts] = useState<any[]>(initialProducts);
   const [orders, setOrders] = useState<any[]>(initialOrders);
+
+  // Filter states
+  const [orderSearch, setOrderSearch] = useState("");
+  const [filterStatus, setFilterStatus] = useState("all");
+  const [filterPayment, setFilterPayment] = useState("all");
 
   useEffect(() => {
     const supabase = createClient();
@@ -95,6 +102,27 @@ export default function AdminDashboardClient({
       supabase.removeChannel(orderChannel);
     };
   }, []);
+
+  const filteredOrders = useMemo(() => {
+    return orders.filter((o) => {
+      const matchesSearch =
+        orderSearch === "" ||
+        o.order_id_midtrans
+          ?.toLowerCase()
+          .includes(orderSearch.toLowerCase()) ||
+        o.profiles?.full_name
+          ?.toLowerCase()
+          .includes(orderSearch.toLowerCase()) ||
+        o.profiles?.email?.toLowerCase().includes(orderSearch.toLowerCase());
+
+      const matchesStatus = filterStatus === "all" || o.status === filterStatus;
+
+      const matchesPayment =
+        filterPayment === "all" || o.payment_status === filterPayment;
+
+      return matchesSearch && matchesStatus && matchesPayment;
+    });
+  }, [orders, orderSearch, filterStatus, filterPayment]);
 
   const handleEdit = (product: any) => {
     setSelectedProduct(product);
@@ -225,6 +253,85 @@ export default function AdminDashboardClient({
           />
         </div>
 
+        {/* FILTER BAR — hanya tampil di orders view */}
+        {view === "orders" && (
+          <div className="bg-white rounded-[24px] border-b-4 border-slate-200 p-4 md:p-5 mb-4 flex flex-col md:flex-row gap-3">
+            {/* SEARCH */}
+            <div className="relative flex-1">
+              <Search
+                size={15}
+                strokeWidth={3}
+                className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="text"
+                placeholder="Search order ID or customer..."
+                value={orderSearch}
+                onChange={(e) => setOrderSearch(e.target.value)}
+                className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl pl-10 pr-4 py-2.5 text-xs font-bold text-slate-700 placeholder:text-slate-300 focus:outline-none focus:border-[#0055AB] transition-all"
+              />
+            </div>
+
+            {/* ORDER STATUS FILTER */}
+            <div className="relative">
+              <Filter
+                size={13}
+                strokeWidth={3}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              />
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="appearance-none bg-slate-50 border-2 border-slate-200 rounded-xl pl-8 pr-8 py-2.5 text-[10px] font-black uppercase text-slate-700 focus:outline-none focus:border-[#0055AB] transition-all cursor-pointer"
+              >
+                <option value="all">All Status</option>
+                <option value="pending">Pending</option>
+                <option value="processing">Processing</option>
+                <option value="shipped">Shipped</option>
+                <option value="delivered">Delivered</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+
+            {/* PAYMENT STATUS FILTER */}
+            <div className="relative">
+              <select
+                value={filterPayment}
+                onChange={(e) => setFilterPayment(e.target.value)}
+                className="appearance-none bg-slate-50 border-2 border-slate-200 rounded-xl px-4 py-2.5 text-[10px] font-black uppercase text-slate-700 focus:outline-none focus:border-[#0055AB] transition-all cursor-pointer"
+              >
+                <option value="all">All Payment</option>
+                <option value="unpaid">Unpaid</option>
+                <option value="paid">Paid</option>
+                <option value="failed">Failed</option>
+              </select>
+            </div>
+
+            {/* RESET FILTER */}
+            {(orderSearch ||
+              filterStatus !== "all" ||
+              filterPayment !== "all") && (
+              <button
+                onClick={() => {
+                  setOrderSearch("");
+                  setFilterStatus("all");
+                  setFilterPayment("all");
+                }}
+                className="px-4 py-2.5 bg-red-50 text-red-500 border-2 border-red-100 rounded-xl text-[10px] font-black uppercase hover:bg-red-100 transition-all whitespace-nowrap"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* RESULT COUNT — orders view */}
+        {view === "orders" && (
+          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 px-1">
+            Showing {filteredOrders.length} of {orders.length} orders
+          </p>
+        )}
+
         {/* TABLE */}
         <div className="bg-white rounded-[30px] md:rounded-[40px] border-b-8 border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
@@ -246,130 +353,164 @@ export default function AdminDashboardClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
-                {view === "products"
-                  ? products.map((p) => (
-                      <tr
-                        key={p.id}
-                        className="hover:bg-slate-50/30 group transition-all"
-                      >
-                        <td className="px-6 md:px-8 py-6">
-                          <div className="flex items-center gap-4">
-                            <div className="w-12 h-12 md:w-16 md:h-16 bg-slate-100 rounded-xl p-2 shrink-0">
-                              {p.image_url ? (
-                                <img
-                                  src={p.image_url}
-                                  className="w-full h-full object-contain"
-                                  alt=""
-                                />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center text-slate-300">
-                                  <ImageOff size={20} />
-                                </div>
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="font-black text-xs md:text-sm uppercase tracking-tight text-slate-800 truncate">
-                                {p.name}
-                              </p>
-                              <p className="text-[10px] text-slate-400 font-bold">
-                                #{p.set_num}
-                              </p>
-                            </div>
+                {view === "products" ? (
+                  products.map((p) => (
+                    <tr
+                      key={p.id}
+                      className="hover:bg-slate-50/30 group transition-all"
+                    >
+                      <td className="px-6 md:px-8 py-6">
+                        <div className="flex items-center gap-4">
+                          <div className="w-12 h-12 md:w-16 md:h-16 bg-slate-100 rounded-xl p-2 shrink-0">
+                            {p.image_url ? (
+                              <img
+                                src={p.image_url}
+                                className="w-full h-full object-contain"
+                                alt=""
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-slate-300">
+                                <ImageOff size={20} />
+                              </div>
+                            )}
                           </div>
-                        </td>
-                        <td className="px-6 md:px-8 py-6">
-                          <span className="bg-slate-100 text-slate-600 px-3 py-1 rounded-full text-[9px] font-black uppercase">
-                            {p.category}
-                          </span>
-                        </td>
-                        <td className="px-6 md:px-8 py-6">
-                          <div className="flex flex-col">
-                            <p
-                              className={`text-xs font-black ${p.stock <= 5 ? "text-red-500" : "text-slate-700"}`}
-                            >
-                              QTY: {p.stock}
-                            </p>
-                            <p className="text-xs font-bold text-[#0055AB]">
-                              {formatIDR(p.price)}
-                            </p>
-                          </div>
-                        </td>
-                        <td className="px-6 md:px-8 py-6 text-right">
-                          <div className="flex justify-end gap-1">
-                            <button
-                              onClick={() => handleEdit(p)}
-                              className="p-2 text-slate-400 hover:text-[#0055AB]"
-                            >
-                              <Edit3 size={16} />
-                            </button>
-                            <button
-                              onClick={() => handleDelete(p.id, p.name)}
-                              className="p-2 text-slate-400 hover:text-red-600"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  : orders.map((o) => (
-                      <tr
-                        key={o.id}
-                        className="hover:bg-slate-50/30 transition-all"
-                      >
-                        <td className="px-6 md:px-8 py-6">
-                          <div className="flex flex-col">
-                            <p className="font-black text-xs uppercase text-slate-800">
-                              {o.order_id_midtrans || o.id.slice(0, 8)}
+                          <div className="min-w-0">
+                            <p className="font-black text-xs md:text-sm uppercase tracking-tight text-slate-800 truncate">
+                              {p.name}
                             </p>
                             <p className="text-[10px] text-slate-400 font-bold">
-                              {new Date(o.created_at).toLocaleDateString(
-                                "id-ID",
-                                {
-                                  day: "2-digit",
-                                  month: "short",
-                                  year: "numeric",
-                                },
-                              )}
+                              #{p.set_num}
                             </p>
                           </div>
-                        </td>
-                        <td className="px-6 md:px-8 py-6">
-                          <div className="flex flex-col">
-                            <p className="text-xs font-black text-slate-700 uppercase">
-                              {o.profiles?.full_name || "Unknown User"}
-                            </p>
-                            <p className="text-[9px] text-slate-400 font-bold">
-                              {o.profiles?.email || "No Email"}
-                            </p>
-                          </div>
-                        </td>
-                        <td className="px-6 md:px-8 py-6">
-                          <div className="flex flex-col gap-1">
+                        </div>
+                      </td>
+                      <td className="px-6 md:px-8 py-6">
+                        <span className="bg-slate-100 text-slate-600 px-3 py-1 rounded-full text-[9px] font-black uppercase">
+                          {p.category}
+                        </span>
+                      </td>
+                      <td className="px-6 md:px-8 py-6">
+                        <div className="flex flex-col">
+                          <p
+                            className={`text-xs font-black ${p.stock <= 5 ? "text-red-500" : "text-slate-700"}`}
+                          >
+                            QTY: {p.stock}
+                          </p>
+                          <p className="text-xs font-bold text-[#0055AB]">
+                            {formatIDR(p.price)}
+                          </p>
+                        </div>
+                      </td>
+                      <td className="px-6 md:px-8 py-6 text-right">
+                        <div className="flex justify-end gap-1">
+                          <button
+                            onClick={() => handleEdit(p)}
+                            className="p-2 text-slate-400 hover:text-[#0055AB]"
+                          >
+                            <Edit3 size={16} />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(p.id, p.name)}
+                            className="p-2 text-slate-400 hover:text-red-600"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                ) : filteredOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-8 py-16 text-center">
+                      <ShoppingBag
+                        size={32}
+                        className="text-slate-200 mx-auto mb-3"
+                        strokeWidth={1.5}
+                      />
+                      <p className="text-[10px] font-black text-slate-300 uppercase tracking-widest">
+                        No orders found
+                      </p>
+                    </td>
+                  </tr>
+                ) : (
+                  filteredOrders.map((o) => (
+                    <tr
+                      key={o.id}
+                      className="hover:bg-slate-50/30 transition-all"
+                    >
+                      <td className="px-6 md:px-8 py-6">
+                        <div className="flex flex-col">
+                          <p className="font-black text-xs uppercase text-slate-800">
+                            {o.order_id_midtrans || o.id.slice(0, 8)}
+                          </p>
+                          <p className="text-[10px] text-slate-400 font-bold">
+                            {new Date(o.created_at).toLocaleDateString(
+                              "id-ID",
+                              {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              },
+                            )}
+                          </p>
+                        </div>
+                      </td>
+                      <td className="px-6 md:px-8 py-6">
+                        <div className="flex flex-col">
+                          <p className="text-xs font-black text-slate-700 uppercase">
+                            {o.profiles?.full_name || "Unknown User"}
+                          </p>
+                          <p className="text-[9px] text-slate-400 font-bold">
+                            {o.profiles?.email || "No Email"}
+                          </p>
+                        </div>
+                      </td>
+                      <td className="px-6 md:px-8 py-6">
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <span
                               className={`w-fit px-3 py-1 rounded-full text-[9px] font-black uppercase ${
                                 o.payment_status === "paid"
                                   ? "bg-green-100 text-green-600"
-                                  : "bg-yellow-100 text-yellow-600"
+                                  : o.payment_status === "failed"
+                                    ? "bg-red-100 text-red-600"
+                                    : "bg-yellow-100 text-yellow-600"
                               }`}
                             >
                               {o.payment_status}
                             </span>
-                            <p className="text-xs font-bold text-[#0055AB]">
-                              {formatIDR(o.total_amount)}
-                            </p>
+                            <span
+                              className={`w-fit px-3 py-1 rounded-full text-[9px] font-black uppercase ${
+                                o.status === "delivered"
+                                  ? "bg-green-100 text-green-600"
+                                  : o.status === "shipped"
+                                    ? "bg-indigo-100 text-indigo-600"
+                                    : o.status === "processing"
+                                      ? "bg-blue-100 text-blue-600"
+                                      : o.status === "cancelled"
+                                        ? "bg-red-100 text-red-600"
+                                        : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              {o.status}
+                            </span>
                           </div>
-                        </td>
-                        <td className="px-6 md:px-8 py-6 text-right">
-                          <button
-                            onClick={() => handleInspectOrder(o)}
-                            className="text-[9px] font-black uppercase bg-white border-2 border-slate-200 px-4 py-2 rounded-xl hover:bg-[#FFD500] hover:border-[#CCAA00] hover:shadow-[3px_3px_0_0_#CCAA00] transition-all shadow-[3px_3px_0_0_#E2E8F0] active:shadow-none active:translate-y-0.5 flex items-center gap-2 ml-auto"
-                          >
-                            Inspect <ExternalLink size={12} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                          <p className="text-xs font-bold text-[#0055AB]">
+                            {formatIDR(o.total_amount)}
+                          </p>
+                        </div>
+                      </td>
+                      <td className="px-6 md:px-8 py-6 text-right">
+                        <button
+                          onClick={() => handleInspectOrder(o)}
+                          className="text-[9px] font-black uppercase bg-white border-2 border-slate-200 px-4 py-2 rounded-xl hover:bg-[#FFD500] hover:border-[#CCAA00] hover:shadow-[3px_3px_0_0_#CCAA00] transition-all shadow-[3px_3px_0_0_#E2E8F0] active:shadow-none active:translate-y-0.5 flex items-center gap-2 ml-auto"
+                        >
+                          Inspect <ExternalLink size={12} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

@@ -152,13 +152,13 @@ export default function DashboardClient({
 
   const categories = [
     "All",
-    "Architecture",
-    "Technic",
+    "Superheroes",
     "Star Wars",
-    "Classic",
     "Ninjago",
-    "Ideas",
-    "Lego Collection",
+    "Technic",
+    "City",
+    "Classic",
+    "Others",
   ];
 
   const filteredProducts = useMemo(() => {

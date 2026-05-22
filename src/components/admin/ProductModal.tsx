@@ -107,20 +107,23 @@ export default function ProductModal({
             />
           </div>
 
-          {/* Category (text) */}
+          {/* Category */}
           <div className="space-y-2">
             <label className="text-[10px] font-black uppercase text-slate-400 ml-2">
               Category
             </label>
             <select
               name="category"
-              defaultValue={product?.category || "Star Wars"}
+              defaultValue={product?.category || "Others"}
               className="w-full px-6 py-4 rounded-2xl bg-slate-100 border-2 border-transparent focus:border-[#FFD500] outline-none font-bold appearance-none"
             >
+              <option value="Superheroes">Superheroes</option>
               <option value="Star Wars">Star Wars</option>
+              <option value="Ninjago">Ninjago</option>
               <option value="Technic">Technic</option>
-              <option value="Architecture">Architecture</option>
+              <option value="City">City</option>
               <option value="Classic">Classic</option>
+              <option value="Others">Others</option>
             </select>
           </div>
 
